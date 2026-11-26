@@ -87,6 +87,8 @@ def col_to_index(col_letters):
 
 
 WRITE_LIMIT_PER_MINUTE = 50
+UPDATE_CHUNK_CELLS = 40000
+HTTP_TIMEOUT_SECONDS = 300
 _write_times = []
 
 
@@ -125,7 +127,16 @@ def write_to_sheet(target_spreadsheet, sheet_name, data, date_cols=None):
 
     call_with_retry(sheet.clear)
     if data:
-        call_with_retry(sheet.update, range_name="A1", values=data, value_input_option="USER_ENTERED")
+        cols = max(max((len(row) for row in data), default=1), 1)
+        chunk_rows = max(1, UPDATE_CHUNK_CELLS // cols)
+        for start in range(0, len(data), chunk_rows):
+            part = data[start:start + chunk_rows]
+            call_with_retry(
+                sheet.update,
+                range_name=f"A{start + 1}",
+                values=part,
+                value_input_option="USER_ENTERED",
+            )
 
     target_rows = max(len(data), 1)
     target_cols = max((len(row) for row in data), default=1)
@@ -148,7 +159,7 @@ def write_to_sheet(target_spreadsheet, sheet_name, data, date_cols=None):
 
 
 def download_workbook(url, label):
-    response = requests.get(url)
+    response = requests.get(url, timeout=HTTP_TIMEOUT_SECONDS)
     response.raise_for_status()
     workbook = openpyxl.load_workbook(io.BytesIO(response.content), data_only=True)
     for sheet in workbook.worksheets:
@@ -644,14 +655,15 @@ def process_follow_up_petani(source_workbook, target_spreadsheet):
 
 def run_step(label, errors, func):
     start = timer.time()
+    print(f"[MULAI] {label}", flush=True)
     try:
         result = func()
         elapsed = timer.time() - start
-        print(f"[OK] {label} ({elapsed:.1f}s)")
+        print(f"[OK] {label} ({elapsed:.1f}s)", flush=True)
         return result
     except Exception as e:
         elapsed = timer.time() - start
-        print(f"[GAGAL] {label} ({elapsed:.1f}s): {e}")
+        print(f"[GAGAL] {label} ({elapsed:.1f}s): {e}", flush=True)
         errors.append((label, str(e)))
         return None
 
@@ -667,6 +679,8 @@ def main():
     ]
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     gc = gspread.authorize(creds)
+    if hasattr(gc, "set_timeout"):
+        gc.set_timeout(HTTP_TIMEOUT_SECONDS)
     planting_new_spreadsheet = run_step("Buka spreadsheet Planting Baru", errors, lambda: gc.open_by_key(PLANTING_NEW_SPREADSHEET_ID))
 
     planting_wb = run_step(
@@ -742,13 +756,13 @@ def main():
             run_step("process_hse_manhours", errors, lambda: process_hse_sheet(hse_wb, hse_spreadsheet, "Manhours", "Q"))
 
     total_elapsed = timer.time() - run_start
-    print()
+    print(flush=True)
     if errors:
-        print(f"Selesai dalam {total_elapsed:.1f}s dengan {len(errors)} bagian gagal (dilewati, bagian lain tetap berhasil ditulis):")
+        print(f"Selesai dalam {total_elapsed:.1f}s dengan {len(errors)} bagian gagal (dilewati, bagian lain tetap berhasil ditulis):", flush=True)
         for label, msg in errors:
-            print(f" - {label}: {msg}")
+            print(f" - {label}: {msg}", flush=True)
     else:
-        print(f"Selesai dalam {total_elapsed:.1f}s, semua bagian berhasil.")
+        print(f"Selesai dalam {total_elapsed:.1f}s, semua bagian berhasil.", flush=True)
 
 
 if __name__ == "__main__":
