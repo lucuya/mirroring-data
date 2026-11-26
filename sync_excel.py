@@ -9,6 +9,7 @@ import gspread
 from datetime import datetime, date, time
 from decimal import Decimal
 from openpyxl.utils.datetime import to_excel
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from google.oauth2.service_account import Credentials
 
 DROPBOX_URL_PLANTING = "https://www.dropbox.com/scl/fi/yw173h2zgnm6h3965i2ra/Database-for-Planting.xlsx?rlkey=9tfv2u3u2f12w641iauyoqc6w&dl=1"
@@ -158,15 +159,18 @@ def write_to_sheet(target_spreadsheet, sheet_name, data, date_cols=None):
     return sheet
 
 
-def download_workbook(url, label):
+def download_workbook(url, label, read_only=False):
     response = requests.get(url, timeout=HTTP_TIMEOUT_SECONDS)
     response.raise_for_status()
-    workbook = openpyxl.load_workbook(io.BytesIO(response.content), data_only=True)
+    workbook = openpyxl.load_workbook(io.BytesIO(response.content), data_only=True, read_only=read_only)
     for sheet in workbook.worksheets:
         title = sheet.title.replace("\xa0", " ").replace("\u2013", "-").replace("\u2014", "-")
         title = re.sub(r"\s+", " ", title).strip()
         if title != sheet.title and title not in workbook.sheetnames:
-            sheet.title = title
+            try:
+                sheet.title = title
+            except Exception:
+                pass
     return workbook
 
 
@@ -317,6 +321,8 @@ CT_KEY_HEADERS = ("Year", "Batch", "Site")
 def read_until_key_blank(sheet, key_headers, header_row=1, fallback_key_idx=(1, 2, 7)):
     rows = []
     key_idx = None
+    if isinstance(sheet, ReadOnlyWorksheet):
+        sheet.reset_dimensions()
     for i, row in enumerate(sheet.iter_rows(values_only=True), start=1):
         row = list(row)
         if i == header_row:
@@ -709,7 +715,7 @@ def main():
 
     ct_compile_wb = run_step(
         "Download CT Compile", errors,
-        lambda: download_workbook(DROPBOX_URL_CT_COMPILE, "CT Compile"),
+        lambda: download_workbook(DROPBOX_URL_CT_COMPILE, "CT Compile", read_only=True),
     )
     if ct_compile_wb:
         cameratrap_spreadsheet = run_step("Buka spreadsheet cameratrap db", errors, lambda: gc.open_by_key(CAMERATRAP_SPREADSHEET_ID))
