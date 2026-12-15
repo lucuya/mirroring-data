@@ -168,6 +168,7 @@ def write_to_sheet(target_spreadsheet, sheet_name, data, date_cols=None):
 def download_workbook(url, label, read_only=False):
     response = requests.get(url, timeout=HTTP_TIMEOUT_SECONDS)
     response.raise_for_status()
+    print(f"[INFO] {label}: {len(response.content)} byte; diubah={response.headers.get('Last-Modified')}; etag={response.headers.get('ETag')}", flush=True)
     workbook = openpyxl.load_workbook(io.BytesIO(response.content), data_only=True, read_only=read_only)
     for sheet in workbook.worksheets:
         title = sheet.title.replace("\xa0", " ").replace("\u2013", "-").replace("\u2014", "-")
@@ -252,6 +253,20 @@ def process_planting_new(source_workbook, target_spreadsheet):
     rows = [r for r in rows if not _is_blank_row(r)]
     if not rows:
         raise ValueError(f"Sheet '{sheet_name}' tidak punya data mulai baris 8.")
+
+    try:
+        names = [str(h).strip() for h in header]
+        id_col = next(i for i, h in enumerate(names) if h.lower().startswith("kode petak"))
+        date_cols = [i for i, h in enumerate(names) if "partisipasi" in h.lower() or "realisasi" in h.lower()]
+        print(f"[INFO] baris data: {len(rows)}; kolom tanggal: {[(names[i], i) for i in date_cols]}", flush=True)
+        for i in date_cols:
+            filled = sum(1 for r in rows if not _is_blank_cell(r[i]))
+            print(f"[INFO] terisi {names[i][:30]!r}: {filled}", flush=True)
+        for r in rows:
+            if str(r[id_col]).strip() in ("A137-1-BB-AGR-57", "A136-1-BB-AGR-60", "A299-3-BB-TBW-53"):
+                print(f"[INFO] {r[id_col]}: " + " | ".join(f"{names[i][:12]}={r[i]!r}" for i in date_cols), flush=True)
+    except Exception as exc:
+        print(f"[INFO] diagnosa dilewati: {exc}", flush=True)
 
     write_to_sheet(target_spreadsheet, PLANTING_NEW_SHEET_NAME, clean_rows([header] + rows))
 
