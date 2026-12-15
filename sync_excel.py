@@ -129,6 +129,12 @@ def write_to_sheet(target_spreadsheet, sheet_name, data, date_cols=None):
     call_with_retry(sheet.clear)
     if data:
         cols = max(max((len(row) for row in data), default=1), 1)
+        if sheet.row_count < len(data) or sheet.col_count < cols:
+            call_with_retry(
+                sheet.resize,
+                rows=max(sheet.row_count, len(data)),
+                cols=max(sheet.col_count, cols),
+            )
         chunk_rows = max(1, UPDATE_CHUNK_CELLS // cols)
         for start in range(0, len(data), chunk_rows):
             part = data[start:start + chunk_rows]
